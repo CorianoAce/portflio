@@ -1,0 +1,1996 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <script src="https://tbaria.com/projects/persist.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>World Reminder</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600&family=Kalam:wght@400&display=swap" rel="stylesheet">
+    <style>
+        /* ==========================================================================
+           CSS VARIABLES & THEME DEFINITIONS
+           Palette: Grayish Blue, Black, White
+           Typography: Typewriter, Clean and Modern
+           ========================================================================== */
+        :root {
+            --bg-window: #687d8f;        /* Grayish blue window background */
+            --bg-window-dark: #546778;   /* Subtle grid/pane accent */
+            --surface-white: #ffffff;    /* Crisp white sticky note & header */
+            --surface-offwhite: #f8fafc; /* Subtle hover/input surface */
+            --ink-black: #111827;        /* Deep modern black for text & borders */
+            --ink-muted: #4b5563;        /* Muted slate for timestamps/hints */
+            --border-color: #111827;     /* High-contrast clean black borders */
+            --shadow-note: 6px 6px 0px rgba(17, 24, 39, 0.25);
+            --shadow-note-active: 12px 14px 20px rgba(17, 24, 39, 0.35);
+            --font-typewriter: 'Courier New', Courier, 'Lucida Console', monospace;
+            --font-handwriting: 'Caveat', 'Kalam', 'Segoe Script', 'Apple Chancery', 'Snell Roundhand', cursive;
+            --font-modern: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        /* ==========================================================================
+           RESET & BASE LAYOUT
+           ========================================================================== */
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            overflow: hidden; /* Prevents scrollbars while dragging notes around the window */
+            background-color: var(--bg-window);
+            font-family: var(--font-modern);
+            color: var(--ink-black);
+            user-select: none; /* Prevents accidental text selection while dragging */
+        }
+
+        /* Subtle window-pane background pattern */
+        #window-canvas {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(
+                180deg,
+                #1b2836 0%,     /* Deep twilight grayish-blue upper sky */
+                #3a5066 22%,    /* Mid-upper grayish-blue sky */
+                #6c7c8c 42%,    /* Hazy horizon slate-blue */
+                #c96b4b 64%,    /* Rich sunset terracotta/amber */
+                #eb9c5c 80%,    /* Warm golden-apricot glow */
+                #fae09e 94%     /* Bright horizon solar flare */
+            );
+            display: flex;
+            flex-direction: column;
+            transition: background 0.6s ease;
+        }
+
+        /* Time of Day Sky Themes */
+        #window-canvas.time-day {
+            background: linear-gradient(
+                180deg,
+                #3b6e9c 0%,
+                #5c8db8 30%,
+                #87b1d4 65%,
+                #c5ddef 95%
+            );
+        }
+
+        #window-canvas.time-night {
+            background: linear-gradient(
+                180deg,
+                #080d16 0%,
+                #111c2e 38%,
+                #1c2d45 75%,
+                #293f5c 95%
+            );
+        }
+
+        /* Overcast tint when Rain or Snow is active */
+        #window-canvas.weather-rain.time-day,
+        #window-canvas.weather-snow.time-day {
+            background: linear-gradient(
+                180deg,
+                #475869 0%,
+                #64778a 40%,
+                #8496a8 78%,
+                #a3b2c2 100%
+            );
+        }
+
+        #window-canvas.weather-rain.time-sunset,
+        #window-canvas.weather-snow.time-sunset {
+            background: linear-gradient(
+                180deg,
+                #222c38 0%,
+                #424f5e 38%,
+                #785c58 72%,
+                #a87c68 96%
+            );
+        }
+
+        /* Window frame, mullions (crossbars), and realistic sunset scenery */
+        .window-scenery {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: 0;
+            overflow: hidden;
+        }
+
+        /* Nighttime Stars */
+        .night-stars {
+            position: absolute;
+            inset: 0;
+            opacity: 0;
+            transition: opacity 0.6s ease;
+            background-image:
+                radial-gradient(1.5px 1.5px at 14% 18%, #ffffff 60%, transparent 100%),
+                radial-gradient(1px 1px at 28% 12%, #e2e8f0 60%, transparent 100%),
+                radial-gradient(2px 2px at 42% 24%, #ffffff 60%, transparent 100%),
+                radial-gradient(1.5px 1.5px at 64% 14%, #ffffff 60%, transparent 100%),
+                radial-gradient(1px 1px at 78% 22%, #cbd5e1 60%, transparent 100%),
+                radial-gradient(1.5px 1.5px at 88% 16%, #ffffff 60%, transparent 100%),
+                radial-gradient(1px 1px at 22% 34%, #ffffff 60%, transparent 100%),
+                radial-gradient(1.5px 1.5px at 54% 30%, #e2e8f0 60%, transparent 100%),
+                radial-gradient(1px 1px at 71% 36%, #ffffff 60%, transparent 100%);
+        }
+
+        #window-canvas.time-night.weather-clear .night-stars {
+            opacity: 0.9;
+        }
+
+        /* Atmospheric sunset clouds */
+        .sunset-clouds {
+            position: absolute;
+            inset: 0;
+            opacity: 0.92;
+            transition: opacity 0.6s ease, filter 0.6s ease;
+            animation: driftClouds 95s ease-in-out infinite alternate;
+        }
+
+        @keyframes driftClouds {
+            0% { transform: translateX(-18px) scale(1.03); }
+            100% { transform: translateX(18px) scale(1.03); }
+        }
+
+        #window-canvas.time-night .sunset-clouds {
+            opacity: 0.28;
+            filter: brightness(0.45) contrast(1.1);
+        }
+
+        #window-canvas.time-day .sunset-clouds {
+            filter: brightness(1.45) saturate(0.25);
+        }
+
+        #window-canvas.weather-rain .sunset-clouds,
+        #window-canvas.weather-snow .sunset-clouds {
+            opacity: 0.95;
+            filter: saturate(0.2) brightness(0.72);
+        }
+
+        /* Glowing setting sun / daytime sun / nighttime moon */
+        .sunset-sun {
+            position: absolute;
+            bottom: 17%;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 190px;
+            height: 190px;
+            border-radius: 50%;
+            background: radial-gradient(
+                circle,
+                #ffffff 0%,
+                #fff7d6 28%,
+                #ffd275 58%,
+                rgba(246, 178, 107, 0) 76%
+            );
+            box-shadow:
+                0 0 90px 35px rgba(255, 224, 140, 0.55),
+                0 0 180px 80px rgba(235, 140, 80, 0.35);
+            transition: all 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        #window-canvas.time-day .sunset-sun {
+            bottom: 66%;
+            left: 74%;
+            width: 110px;
+            height: 110px;
+            background: radial-gradient(
+                circle,
+                #ffffff 0%,
+                #fffbeb 45%,
+                rgba(254, 243, 199, 0) 75%
+            );
+            box-shadow:
+                0 0 60px 25px rgba(255, 255, 255, 0.6),
+                0 0 120px 55px rgba(186, 230, 253, 0.45);
+        }
+
+        #window-canvas.time-night .sunset-sun {
+            bottom: 66%;
+            left: 74%;
+            width: 82px;
+            height: 82px;
+            background: radial-gradient(
+                circle at 35% 35%,
+                #f8fafc 0%,
+                #e2e8f0 55%,
+                #cbd5e1 100%
+            );
+            box-shadow:
+                0 0 35px 10px rgba(226, 232, 240, 0.28),
+                0 0 80px 25px rgba(148, 163, 184, 0.14);
+        }
+
+        #window-canvas.weather-rain .sunset-sun,
+        #window-canvas.weather-snow .sunset-sun {
+            opacity: 0.2;
+        }
+
+        /* Weather Particle Layer (Rain & Snow) */
+        .weather-layer {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+        }
+
+        /* Realistic Water Droplets on Glass during Rain */
+        .glass-droplets {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.8s ease;
+            overflow: hidden;
+        }
+
+        #window-canvas.weather-rain .glass-droplets {
+            opacity: 1;
+        }
+
+        /* Individual realistic water beads & sliding droplets */
+        .rain-drop-bead {
+            position: absolute;
+            border-radius: 50% 50% 48% 52% / 58% 58% 42% 42%;
+            background: radial-gradient(
+                circle at 32% 28%,
+                rgba(255, 255, 255, 0.92) 0%,
+                rgba(255, 255, 255, 0.35) 28%,
+                rgba(200, 222, 242, 0.12) 65%,
+                rgba(15, 23, 42, 0.38) 100%
+            );
+            box-shadow:
+                inset 0 1px 1.5px rgba(255, 255, 255, 0.85),
+                0 2px 3px rgba(15, 23, 42, 0.32);
+        }
+
+        .rain-drop-slider {
+            position: absolute;
+            top: -24px;
+            border-radius: 50% 50% 48% 48% / 62% 62% 38% 38%;
+            background: radial-gradient(
+                circle at 35% 32%,
+                rgba(255, 255, 255, 0.95) 0%,
+                rgba(255, 255, 255, 0.4) 30%,
+                rgba(203, 213, 225, 0.14) 68%,
+                rgba(15, 23, 42, 0.45) 100%
+            );
+            box-shadow:
+                inset 0 1px 2px rgba(255, 255, 255, 0.9),
+                0 3px 5px rgba(15, 23, 42, 0.38);
+            animation: slideDownGlass var(--slide-dur, 7s) cubic-bezier(0.45, 0.08, 0.65, 0.92) var(--slide-delay, 0s) infinite;
+        }
+
+        /* Subtle wet trail behind each sliding droplet */
+        .rain-drop-slider::before {
+            content: "";
+            position: absolute;
+            bottom: 75%;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 45%;
+            height: var(--trail-len, 85px);
+            background: linear-gradient(
+                to top,
+                rgba(255, 255, 255, 0.32) 0%,
+                rgba(255, 255, 255, 0.12) 45%,
+                transparent 100%
+            );
+            border-radius: 99px;
+            pointer-events: none;
+        }
+
+        @keyframes slideDownGlass {
+            0% {
+                transform: translate3d(0, -30px, 0) scaleY(1);
+                opacity: 0;
+            }
+            6% {
+                opacity: 0.95;
+            }
+            28% {
+                transform: translate3d(var(--wobble-1, 3px), 24vh, 0) scaleY(1.12);
+            }
+            55% {
+                transform: translate3d(var(--wobble-2, -2px), 52vh, 0) scaleY(1.04);
+            }
+            82% {
+                transform: translate3d(var(--wobble-1, 3px), 80vh, 0) scaleY(1.15);
+                opacity: 0.9;
+            }
+            100% {
+                transform: translate3d(0, 105vh, 0) scaleY(1.18);
+                opacity: 0;
+            }
+        }
+
+        #window-canvas.weather-rain .weather-layer {
+            opacity: 0.9;
+            background-image:
+                /* Foreground crisp fast rain streaks */
+                repeating-linear-gradient(
+                    104deg,
+                    transparent 0px,
+                    transparent 26px,
+                    rgba(255, 255, 255, 0.55) 26.8px,
+                    rgba(219, 234, 254, 0.25) 27.6px,
+                    transparent 28.5px
+                ),
+                /* Midground rain sheets */
+                repeating-linear-gradient(
+                    104deg,
+                    transparent 0px,
+                    transparent 17px,
+                    rgba(226, 238, 250, 0.34) 17.6px,
+                    transparent 18.4px
+                ),
+                /* Distant fine misty rain */
+                repeating-linear-gradient(
+                    104deg,
+                    transparent 0px,
+                    transparent 11px,
+                    rgba(203, 213, 225, 0.22) 11.5px,
+                    transparent 12px
+                );
+            background-size: 160px 220px, 110px 160px, 75px 110px;
+            animation: rainFall 0.42s linear infinite;
+        }
+
+        #window-canvas.weather-snow .weather-layer {
+            opacity: 0.92;
+            background-image:
+                radial-gradient(2.5px 2.5px at 20px 30px, #ffffff 80%, transparent 100%),
+                radial-gradient(3.5px 3.5px at 70px 90px, rgba(255, 255, 255, 0.9) 80%, transparent 100%),
+                radial-gradient(2px 2px at 130px 50px, #ffffff 80%, transparent 100%),
+                radial-gradient(3px 3px at 170px 140px, rgba(255, 255, 255, 0.85) 80%, transparent 100%);
+            background-size: 200px 200px;
+            animation: snowFall 4.5s linear infinite;
+        }
+
+        @keyframes rainFall {
+            0% { background-position: 0 0, 0 0, 0 0; }
+            100% { background-position: -54px 220px, -39px 160px, -27px 110px; }
+        }
+
+        @keyframes snowFall {
+            0% { background-position: 0 0; }
+            100% { background-position: 45px 200px; }
+        }
+
+        /* Distant misty mountain ridge in grayish-blue */
+        .sunset-mountains-far {
+            position: absolute;
+            bottom: 10%;
+            left: 0;
+            width: 100%;
+            height: 26%;
+            transition: filter 0.6s ease;
+        }
+
+        /* Realistic Evergreen & Pine Tree Line Silhouette */
+        .sunset-horizon {
+            position: absolute;
+            bottom: 22px;
+            left: 0;
+            width: 100%;
+            height: 20%;
+            transition: filter 0.6s ease;
+        }
+
+        #window-canvas.time-day .sunset-mountains-far,
+        #window-canvas.time-day .sunset-horizon {
+            filter: brightness(1.18) saturate(0.85);
+        }
+
+        #window-canvas.time-night .sunset-mountains-far,
+        #window-canvas.time-night .sunset-horizon {
+            filter: brightness(0.45) contrast(1.15);
+        }
+
+        #window-canvas.weather-snow .sunset-mountains-far,
+        #window-canvas.weather-snow .sunset-horizon {
+            filter: brightness(1.75) saturate(0.15) contrast(0.92);
+        }
+
+        /* Realistic diagonal glass sheen & subtle window reflection */
+        .window-glass-reflection {
+            position: absolute;
+            inset: 0;
+            background:
+                radial-gradient(circle at 28% 24%, rgba(255, 255, 255, 0.12) 0%, transparent 42%),
+                linear-gradient(
+                    125deg,
+                    rgba(255, 255, 255, 0.16) 0%,
+                    rgba(255, 255, 255, 0.05) 26%,
+                    transparent 28%,
+                    transparent 60%,
+                    rgba(255, 255, 255, 0.08) 62%,
+                    transparent 76%
+                );
+        }
+
+        /* Subtle indoor ambient lighting & warm sill bounce */
+        .window-ambient-glow {
+            position: absolute;
+            inset: 0;
+            box-shadow: inset 0 -55px 80px rgba(255, 224, 178, 0.14);
+            pointer-events: none;
+            transition: box-shadow 0.6s ease;
+        }
+
+        #window-canvas.time-night .window-ambient-glow {
+            box-shadow: inset 0 0 110px rgba(8, 13, 22, 0.55);
+        }
+
+        /* Realistic Window Sill Props (Ceramic Mug & Potted Succulent) */
+        .sill-decor {
+            position: absolute;
+            bottom: 26px;
+            right: 64px;
+            display: flex;
+            align-items: flex-end;
+            gap: 22px;
+            pointer-events: none;
+            filter: drop-shadow(0 6px 10px rgba(17, 24, 39, 0.42));
+        }
+
+        .sill-plant-pot {
+            position: relative;
+            width: 34px;
+            height: 28px;
+            background: linear-gradient(90deg, #b85d3b 0%, #d97753 45%, #8c4125 100%);
+            border: 1.5px solid #111827;
+            border-radius: 3px 3px 8px 8px;
+        }
+
+        .sill-plant-pot::before {
+            content: "";
+            position: absolute;
+            top: -5px;
+            left: -3px;
+            right: -3px;
+            height: 6px;
+            background: linear-gradient(90deg, #c96b47, #e08460, #99492b);
+            border: 1.5px solid #111827;
+            border-radius: 3px;
+        }
+
+        .sill-plant-leaves {
+            position: absolute;
+            bottom: 26px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 38px;
+            height: 24px;
+            background:
+                radial-gradient(ellipse at 50% 80%, #2f5d3a 0%, #1e3f26 70%, transparent 72%),
+                radial-gradient(ellipse at 24% 65%, #3d754a 0%, #254d2f 65%, transparent 68%),
+                radial-gradient(ellipse at 76% 65%, #3d754a 0%, #254d2f 65%, transparent 68%);
+        }
+
+        .sill-mug {
+            position: relative;
+            width: 32px;
+            height: 36px;
+            background: linear-gradient(90deg, #e2e8f0 0%, #ffffff 42%, #cbd5e1 100%);
+            border: 1.5px solid #111827;
+            border-radius: 3px 3px 6px 6px;
+        }
+
+        .sill-mug::after {
+            content: "";
+            position: absolute;
+            right: -10px;
+            top: 6px;
+            width: 9px;
+            height: 20px;
+            border: 2.5px solid #cbd5e1;
+            outline: 1.5px solid #111827;
+            border-left: none;
+            border-radius: 0 8px 8px 0;
+        }
+
+        /* Outer window casing with realistic bevel & inner shadow */
+        .window-frame {
+            position: absolute;
+            inset: 0;
+            border: 22px solid #354452; /* Grayish-blue painted wood/vinyl frame */
+            background-image: repeating-linear-gradient(
+                90deg,
+                rgba(255, 255, 255, 0.02) 0px,
+                rgba(255, 255, 255, 0.02) 2px,
+                rgba(0, 0, 0, 0.03) 2px,
+                rgba(0, 0, 0, 0.03) 5px
+            );
+            box-shadow:
+                inset 0 0 0 2px #111827,
+                inset 0 0 0 6px #465869,
+                inset 0 0 0 7px #1b242c,
+                inset 0 10px 26px rgba(17, 24, 39, 0.65),
+                inset 0 -6px 16px rgba(255, 255, 255, 0.14);
+        }
+
+        /* Vertical & horizontal window mullions with realistic 3D bevels & shadows */
+        .window-mullion-v {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 50%;
+            width: 18px;
+            transform: translateX(-50%);
+            background: linear-gradient(90deg, #232e38 0%, #3d4e5e 30%, #52667a 52%, #2c3844 85%, #1d262f 100%);
+            border-left: 1.5px solid #111827;
+            border-right: 1.5px solid #111827;
+            box-shadow:
+                8px 0 20px rgba(17, 24, 39, 0.42),
+                -2px 0 6px rgba(17, 24, 39, 0.25);
+        }
+
+        .window-mullion-h {
+            position: absolute;
+            left: 0;
+            right: 0;
+            top: 52%;
+            height: 22px;
+            transform: translateY(-50%);
+            background: linear-gradient(180deg, #566b7e 0%, #3d4e5e 40%, #2a3642 85%, #1b232b 100%);
+            border-top: 1.5px solid #111827;
+            border-bottom: 1.5px solid #111827;
+            box-shadow:
+                0 10px 22px rgba(17, 24, 39, 0.45),
+                0 -2px 6px rgba(255, 255, 255, 0.12);
+        }
+
+        /* Realistic Sash Lock Hardware in center of meeting rail */
+        .window-latch {
+            position: absolute;
+            top: 52%;
+            left: 50%;
+            transform: translate(-50%, -58%);
+            width: 34px;
+            height: 16px;
+            background: linear-gradient(180deg, #e2e8f0 0%, #94a3b8 55%, #475569 100%);
+            border: 1.5px solid #111827;
+            border-radius: 4px 4px 2px 2px;
+            box-shadow: 0 3px 6px rgba(17, 24, 39, 0.45);
+        }
+
+        .window-latch::after {
+            content: "";
+            position: absolute;
+            top: -5px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 14px;
+            height: 6px;
+            background: linear-gradient(90deg, #cbd5e1, #f8fafc, #94a3b8);
+            border: 1px solid #111827;
+            border-radius: 3px;
+        }
+
+        /* Realistic sunlit white window sill */
+        .window-sill {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 28px;
+            background: linear-gradient(180deg, #ffffff 0%, #eef2f6 45%, #d6dde6 85%, #b8c2ce 100%);
+            border-top: 2px solid #111827;
+            box-shadow:
+                0 -8px 20px rgba(17, 24, 39, 0.35),
+                inset 0 3px 4px rgba(255, 255, 255, 0.95);
+        }
+
+        /* Vertical & horizontal window mullions with realistic 3D bevels & shadows */
+        .window-mullion-v {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 50%;
+            width: 16px;
+            transform: translateX(-50%);
+            background: linear-gradient(90deg, #2b3844 0%, #445566 45%, #26313c 100%);
+            border-left: 1.5px solid #111827;
+            border-right: 1.5px solid #111827;
+            box-shadow: 6px 0 16px rgba(17, 24, 39, 0.35);
+        }
+
+        .window-mullion-h {
+            position: absolute;
+            left: 0;
+            right: 0;
+            top: 52%;
+            height: 16px;
+            transform: translateY(-50%);
+            background: linear-gradient(180deg, #4b5d6e 0%, #354452 55%, #232d37 100%);
+            border-top: 1.5px solid #111827;
+            border-bottom: 1.5px solid #111827;
+            box-shadow: 0 8px 18px rgba(17, 24, 39, 0.38);
+        }
+
+        /* Realistic sunlit white window sill */
+        .window-sill {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 26px;
+            background: linear-gradient(180deg, #ffffff 0%, #e5e9ef 75%, #cbd3dc 100%);
+            border-top: 2px solid #111827;
+            box-shadow:
+                0 -6px 16px rgba(17, 24, 39, 0.3),
+                inset 0 2px 3px rgba(255, 255, 255, 0.9);
+        }
+
+        /* ==========================================================================
+           SLEEK MODERN HEADER BAR (Frosted Glass & Architectural Crispness)
+           ========================================================================== */
+        header {
+            position: relative;
+            z-index: 100;
+            background: rgba(255, 255, 255, 0.92);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border-bottom: 1.5px solid rgba(17, 24, 39, 0.15);
+            box-shadow: 0 4px 24px rgba(17, 24, 39, 0.14);
+            padding: 14px 28px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+        }
+
+        .brand-section {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .app-title {
+            font-family: var(--font-typewriter);
+            font-size: 1.4rem;
+            font-weight: 700;
+            letter-spacing: -0.03em;
+            color: var(--ink-black);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .welcome-msg {
+            font-size: 0.85rem;
+            color: #4b5563;
+            font-weight: 500;
+            letter-spacing: 0.01em;
+        }
+
+        .sync-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 0.72rem;
+            font-weight: 600;
+            color: #475569;
+            background: #f1f5f9;
+            padding: 2px 8px;
+            border-radius: 99px;
+            border: 1px solid rgba(17, 24, 39, 0.12);
+            margin-top: 2px;
+            width: fit-content;
+        }
+
+        /* Sleek Window Atmosphere Selector (Day / Sunset / Night & Weather) */
+        .window-controls {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            background: #f1f5f9;
+            padding: 4px;
+            border-radius: 10px;
+            border: 1.5px solid rgba(17, 24, 39, 0.12);
+        }
+
+        .env-group {
+            display: flex;
+            align-items: center;
+            gap: 2px;
+        }
+
+        .env-divider {
+            width: 1px;
+            height: 18px;
+            background: rgba(17, 24, 39, 0.15);
+            margin: 0 2px;
+        }
+
+        .env-btn {
+            font-family: var(--font-modern);
+            font-size: 0.75rem;
+            font-weight: 600;
+            padding: 5px 9px;
+            border: none;
+            border-radius: 7px;
+            background: transparent;
+            color: #475569;
+            cursor: pointer;
+            transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+            white-space: nowrap;
+        }
+
+        .env-btn:hover {
+            color: var(--ink-black);
+            background: rgba(255, 255, 255, 0.6);
+        }
+
+        .env-btn.active {
+            background: var(--ink-black);
+            color: var(--surface-white);
+            box-shadow: 0 2px 6px rgba(17, 24, 39, 0.18);
+        }
+
+        /* Sleek Pill-Inspired Input Controls */
+        .input-group {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            flex: 1;
+            max-width: 680px;
+            min-width: 280px;
+            gap: 8px;
+            background: #f1f5f9;
+            padding: 5px;
+            border-radius: 12px;
+            border: 1.5px solid rgba(17, 24, 39, 0.12);
+            transition: border-color 0.2s, box-shadow 0.2s, background-color 0.2s;
+        }
+
+        .input-group:focus-within {
+            background: #ffffff;
+            border-color: var(--ink-black);
+            box-shadow: 0 4px 14px rgba(17, 24, 39, 0.08);
+        }
+
+        #note-input {
+            flex: 1;
+            font-family: var(--font-typewriter);
+            font-size: 0.95rem;
+            padding: 10px 14px;
+            border: none;
+            border-radius: 8px;
+            background: transparent;
+            color: var(--ink-black);
+            outline: none;
+        }
+
+        #note-input::placeholder {
+            color: #64748b;
+        }
+
+        /* Sleek Note Customization Controls (Color Swatches & Tilt Picker) */
+        .note-controls {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 0 6px;
+            border-left: 1px solid rgba(17, 24, 39, 0.12);
+        }
+
+        .color-swatches {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .swatch-btn {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            border: 1.5px solid rgba(17, 24, 39, 0.35);
+            cursor: pointer;
+            transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+            padding: 0;
+        }
+
+        .swatch-btn:hover {
+            transform: scale(1.12);
+        }
+
+        .swatch-btn.active {
+            border-color: var(--ink-black);
+            box-shadow: 0 0 0 2px #ffffff, 0 0 0 3.5px var(--ink-black);
+            transform: scale(1.08);
+        }
+
+        .tilt-control {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            font-family: var(--font-modern);
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: #475569;
+        }
+
+        .tilt-control input[type="range"] {
+            width: 56px;
+            accent-color: var(--ink-black);
+            cursor: pointer;
+        }
+
+        #add-btn {
+            font-family: var(--font-modern);
+            font-weight: 600;
+            font-size: 0.9rem;
+            letter-spacing: 0.02em;
+            padding: 10px 22px;
+            background-color: var(--ink-black);
+            color: var(--surface-white);
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: transform 0.12s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+            white-space: nowrap;
+        }
+
+        #add-btn:hover {
+            background-color: #1f2937;
+            box-shadow: 0 4px 12px rgba(17, 24, 39, 0.22);
+        }
+
+        #add-btn:active {
+            transform: scale(0.97);
+        }
+
+        /* ==========================================================================
+           MAIN WINDOW BOARD & MODERN EMPTY STATE
+           ========================================================================== */
+        #notes-board {
+            position: relative;
+            z-index: 1;
+            flex: 1;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        .empty-hint {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            color: #ffffff;
+            pointer-events: none;
+            max-width: 420px;
+            padding: 20px;
+        }
+
+        .empty-hint p {
+            font-family: var(--font-typewriter);
+            font-size: 0.98rem;
+            line-height: 1.6;
+            background: rgba(17, 24, 39, 0.42);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            padding: 18px 24px;
+            border-radius: 14px;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            box-shadow: 0 12px 32px rgba(17, 24, 39, 0.25);
+        }
+
+        /* ==========================================================================
+           SLEEK MODERN STICKY NOTE STYLING
+           ========================================================================== */
+        .sticky-note {
+            position: absolute;
+            width: 245px;
+            min-height: 205px;
+            background:
+                repeating-linear-gradient(
+                    transparent,
+                    transparent 27px,
+                    rgba(104, 125, 143, 0.1) 28px
+                ),
+                linear-gradient(175deg, rgba(255, 255, 255, 0.97) 0%, rgba(248, 250, 252, 0.96) 82%, rgba(241, 245, 249, 0.95) 100%);
+            border: 1px solid rgba(17, 24, 39, 0.78);
+            border-top: 2px solid rgba(17, 24, 39, 0.85);
+            border-radius: 6px;
+            border-bottom-right-radius: 22px 9px;
+            box-shadow:
+                0 14px 26px -5px rgba(17, 24, 39, 0.36),
+                0 4px 8px -2px rgba(17, 24, 39, 0.2),
+                inset 0 18px 20px -14px rgba(17, 24, 39, 0.08);
+            display: flex;
+            flex-direction: column;
+            cursor: grab;
+            transform: rotate(var(--note-tilt, 0deg));
+            transition: box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1), transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+            touch-action: none;
+            animation: popIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+            overflow: hidden;
+        }
+
+        /* Subtle translucent adhesive tape strip holding the top of each note to the glass */
+        .sticky-note::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 68px;
+            height: 11px;
+            background: linear-gradient(180deg, rgba(255, 255, 255, 0.45), rgba(226, 232, 240, 0.25));
+            border-bottom: 1px solid rgba(17, 24, 39, 0.08);
+            pointer-events: none;
+            z-index: 2;
+        }
+
+        /* Sticky Note Color Themes (White, Grayish Blue, Soft Slate, Charcoal Black) */
+        .sticky-note.theme-white {
+            background:
+                repeating-linear-gradient(transparent, transparent 27px, rgba(104, 125, 143, 0.1) 28px),
+                linear-gradient(175deg, #ffffff 0%, #f8fafc 82%, #f1f5f9 100%);
+            color: var(--ink-black);
+        }
+
+        .sticky-note.theme-blue {
+            background:
+                repeating-linear-gradient(transparent, transparent 27px, rgba(17, 24, 39, 0.08) 28px),
+                linear-gradient(175deg, #dce5ed 0%, #c6d4e1 82%, #b5c6d6 100%);
+            color: var(--ink-black);
+        }
+
+        .sticky-note.theme-slate {
+            background:
+                repeating-linear-gradient(transparent, transparent 27px, rgba(255, 255, 255, 0.14) 28px),
+                linear-gradient(175deg, #687d8f 0%, #586c7d 82%, #4a5c6b 100%);
+            color: #ffffff;
+        }
+
+        .sticky-note.theme-black {
+            background:
+                repeating-linear-gradient(transparent, transparent 27px, rgba(255, 255, 255, 0.09) 28px),
+                linear-gradient(175deg, #1f2937 0%, #111827 82%, #0b0f17 100%);
+            color: #ffffff;
+        }
+
+        /* Vibrant Rainbow Sticky Note Color Themes (Red through Purple) */
+        .sticky-note.theme-red {
+            background:
+                repeating-linear-gradient(transparent, transparent 27px, rgba(17, 24, 39, 0.08) 28px),
+                linear-gradient(175deg, #fee2e2 0%, #fecaca 82%, #fca5a5 100%);
+            color: var(--ink-black);
+        }
+
+        .sticky-note.theme-orange {
+            background:
+                repeating-linear-gradient(transparent, transparent 27px, rgba(17, 24, 39, 0.08) 28px),
+                linear-gradient(175deg, #ffedd5 0%, #fed7aa 82%, #fdba74 100%);
+            color: var(--ink-black);
+        }
+
+        .sticky-note.theme-yellow {
+            background:
+                repeating-linear-gradient(transparent, transparent 27px, rgba(17, 24, 39, 0.08) 28px),
+                linear-gradient(175deg, #fef9c3 0%, #fef08a 82%, #fde047 100%);
+            color: var(--ink-black);
+        }
+
+        .sticky-note.theme-green {
+            background:
+                repeating-linear-gradient(transparent, transparent 27px, rgba(17, 24, 39, 0.08) 28px),
+                linear-gradient(175deg, #dcfce7 0%, #bbf7d0 82%, #86efac 100%);
+            color: var(--ink-black);
+        }
+
+        .sticky-note.theme-sky {
+            background:
+                repeating-linear-gradient(transparent, transparent 27px, rgba(17, 24, 39, 0.08) 28px),
+                linear-gradient(175deg, #e0f2fe 0%, #bae6fd 82%, #7dd3fc 100%);
+            color: var(--ink-black);
+        }
+
+        .sticky-note.theme-purple {
+            background:
+                repeating-linear-gradient(transparent, transparent 27px, rgba(17, 24, 39, 0.08) 28px),
+                linear-gradient(175deg, #f3e8ff 0%, #e9d5ff 82%, #d8b4fe 100%);
+            color: var(--ink-black);
+        }
+
+        .sticky-note.theme-slate .note-header,
+        .sticky-note.theme-black .note-header {
+            background: rgba(255, 255, 255, 0.08);
+            border-bottom-color: rgba(255, 255, 255, 0.15);
+        }
+
+        .sticky-note.theme-slate .note-grip,
+        .sticky-note.theme-black .note-grip,
+        .sticky-note.theme-slate .note-body,
+        .sticky-note.theme-black .note-body,
+        .sticky-note.theme-slate .note-action-btn,
+        .sticky-note.theme-black .note-action-btn {
+            color: #ffffff;
+        }
+
+        .sticky-note.theme-slate .note-action-btn:hover,
+        .sticky-note.theme-black .note-action-btn:hover {
+            background-color: rgba(255, 255, 255, 0.2);
+            color: #ffffff;
+        }
+
+        .sticky-note.theme-slate::after {
+            background: linear-gradient(135deg, transparent 48%, rgba(17, 24, 39, 0.22) 50%, #7d92a4 54%, #95a8b8 100%);
+        }
+
+        .sticky-note.theme-black::after {
+            background: linear-gradient(135deg, transparent 48%, rgba(0, 0, 0, 0.45) 50%, #374151 54%, #4b5563 100%);
+        }
+
+        .sticky-note.theme-blue::after {
+            background: linear-gradient(135deg, transparent 48%, rgba(17, 24, 39, 0.14) 50%, #aebfd0 54%, #dce5ed 100%);
+        }
+
+        .sticky-note.theme-red::after {
+            background: linear-gradient(135deg, transparent 48%, rgba(17, 24, 39, 0.14) 50%, #f87171 54%, #fecaca 100%);
+        }
+
+        .sticky-note.theme-orange::after {
+            background: linear-gradient(135deg, transparent 48%, rgba(17, 24, 39, 0.14) 50%, #fb923c 54%, #fed7aa 100%);
+        }
+
+        .sticky-note.theme-yellow::after {
+            background: linear-gradient(135deg, transparent 48%, rgba(17, 24, 39, 0.14) 50%, #facc15 54%, #fef08a 100%);
+        }
+
+        .sticky-note.theme-green::after {
+            background: linear-gradient(135deg, transparent 48%, rgba(17, 24, 39, 0.14) 50%, #4ade80 54%, #bbf7d0 100%);
+        }
+
+        .sticky-note.theme-sky::after {
+            background: linear-gradient(135deg, transparent 48%, rgba(17, 24, 39, 0.14) 50%, #38bdf8 54%, #bae6fd 100%);
+        }
+
+        .sticky-note.theme-purple::after {
+            background: linear-gradient(135deg, transparent 48%, rgba(17, 24, 39, 0.14) 50%, #c084fc 54%, #e9d5ff 100%);
+        }
+
+        @keyframes popIn {
+            0% {
+                opacity: 0;
+                transform: scale(0.9) translateY(8px) rotate(0deg);
+            }
+            100% {
+                opacity: 1;
+                transform: scale(1) translateY(0) rotate(var(--note-tilt, 0deg));
+            }
+        }
+
+        .sticky-note.dragging {
+            cursor: grabbing;
+            box-shadow:
+                0 24px 38px -6px rgba(17, 24, 39, 0.45),
+                0 10px 16px -4px rgba(17, 24, 39, 0.25);
+            transform: scale(1.03) rotate(var(--note-tilt, 0deg));
+            transition: none;
+        }
+
+        /* Sticky Note Top Strip */
+        .note-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 12px;
+            background: rgba(104, 125, 143, 0.12);
+            border-bottom: 1px solid rgba(17, 24, 39, 0.12);
+        }
+
+        .note-grip {
+            font-family: var(--font-modern);
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            color: #475569;
+            letter-spacing: 0.08em;
+        }
+
+        #note-category {
+            font-family: var(--font-modern);
+            font-size: 0.8rem;
+            font-weight: 600;
+            padding: 6px 8px;
+            border: 1px solid rgba(17, 24, 39, 0.16);
+            border-radius: 7px;
+            background: #ffffff;
+            color: var(--ink-black);
+            outline: none;
+            cursor: pointer;
+        }
+
+        .note-actions {
+            display: flex;
+            align-items: center;
+            gap: 2px;
+        }
+
+        .note-action-btn {
+            background: transparent;
+            border: none;
+            color: #475569;
+            font-family: var(--font-modern);
+            font-weight: 600;
+            font-size: 0.9rem;
+            line-height: 1;
+            width: 24px;
+            height: 24px;
+            border-radius: 6px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.15s, color 0.15s;
+        }
+
+        .note-action-btn:hover {
+            background-color: var(--ink-black);
+            color: var(--surface-white);
+        }
+
+        /* Sticky Note Body */
+        .note-body {
+            flex: 1;
+            padding: 12px 16px;
+            font-family: var(--font-handwriting);
+            font-size: 1.5rem;
+            font-weight: 500;
+            line-height: 28px; /* Aligns handwritten lines neatly with the ruled paper lines */
+            letter-spacing: 0.01em;
+            color: var(--ink-black);
+            word-wrap: break-word;
+            white-space: pre-wrap;
+            transform: rotate(-0.6deg);
+        }
+
+        /* Subtle realistic peeled corner shadow */
+        .sticky-note::after {
+            content: "";
+            position: absolute;
+            bottom: 0;
+            right: 0;
+            width: 20px;
+            height: 20px;
+            background: linear-gradient(
+                135deg,
+                transparent 48%,
+                rgba(17, 24, 39, 0.1) 50%,
+                #e2e8f0 54%,
+                #ffffff 100%
+            );
+            border-top-left-radius: 6px;
+            pointer-events: none;
+        }
+
+        /* ==========================================================================
+           RESPONSIVE ADJUSTMENTS
+           ========================================================================== */
+        @media (max-width: 640px) {
+            .window-frame {
+                border-width: 10px;
+            }
+            .sunset-sun {
+                width: 150px;
+                height: 150px;
+            }
+            header {
+                padding: 12px 16px;
+            }
+            .app-title {
+                font-size: 1.25rem;
+            }
+            .input-group {
+                width: 100%;
+            }
+            .sticky-note {
+                width: 200px;
+                min-height: 170px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="window-canvas" class="time-sunset weather-clear">
+        <!-- Header with Welcome Message and Note Creation Form -->
+        <header>
+            <div class="brand-section">
+                <h1 class="app-title">
+                    <!-- Minimal inline SVG sticky note icon -->
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"/>
+                        <path d="M15 3v6h6"/>
+                    </svg>
+                    World Reminder
+                </h1>
+                <p class="welcome-msg">Welcome to World Reminder!</p>
+                <span id="sync-status" class="sync-badge">Storage: Local Backup (Paste Google URLs to Sync)</span>
+            </div>
+
+            <!-- Window Sky & Weather Controls -->
+            <div class="window-controls" aria-label="Window time and weather settings">
+                <div class="env-group" id="time-controls" role="group" aria-label="Time of day">
+                    <button type="button" class="env-btn" data-time="time-day">Day</button>
+                    <button type="button" class="env-btn active" data-time="time-sunset">Sunset</button>
+                    <button type="button" class="env-btn" data-time="time-night">Night</button>
+                </div>
+                <div class="env-divider"></div>
+                <div class="env-group" id="weather-controls" role="group" aria-label="Weather condition">
+                    <button type="button" class="env-btn active" data-weather="weather-clear">Clear</button>
+                    <button type="button" class="env-btn" data-weather="weather-rain">Rain</button>
+                    <button type="button" class="env-btn" data-weather="weather-snow">Snow</button>
+                </div>
+            </div>
+
+            <form id="note-form" class="input-group" autocomplete="off">
+                <input 
+                    type="text" 
+                    id="note-input" 
+                    placeholder="Type a future task or goal..." 
+                    aria-label="Write a sticky note"
+                    maxlength="220"
+                >
+                <div class="note-controls" aria-label="Note styling options">
+                    <select id="note-category" aria-label="Note category" title="Choose note category">
+                        <option value="Reminder">Reminder</option>
+                        <option value="Homework">Homework</option>
+                        <option value="Goal">Goal</option>
+                        <option value="Idea">Idea</option>
+                    </select>
+                    <div class="color-swatches" id="color-swatches">
+                        <button type="button" class="swatch-btn active" data-theme="theme-white" style="background: #ffffff;" title="Crisp White" aria-label="Crisp White"></button>
+                        <button type="button" class="swatch-btn" data-theme="theme-red" style="background: #fca5a5;" title="Coral Red" aria-label="Coral Red"></button>
+                        <button type="button" class="swatch-btn" data-theme="theme-orange" style="background: #fdba74;" title="Sunset Orange" aria-label="Sunset Orange"></button>
+                        <button type="button" class="swatch-btn" data-theme="theme-yellow" style="background: #fde047;" title="Classic Yellow" aria-label="Classic Yellow"></button>
+                        <button type="button" class="swatch-btn" data-theme="theme-green" style="background: #86efac;" title="Mint Green" aria-label="Mint Green"></button>
+                        <button type="button" class="swatch-btn" data-theme="theme-sky" style="background: #7dd3fc;" title="Sky Blue" aria-label="Sky Blue"></button>
+                        <button type="button" class="swatch-btn" data-theme="theme-purple" style="background: #d8b4fe;" title="Lavender Purple" aria-label="Lavender Purple"></button>
+                        <button type="button" class="swatch-btn" data-theme="theme-slate" style="background: #687d8f;" title="Grayish Blue" aria-label="Grayish Blue"></button>
+                        <button type="button" class="swatch-btn" data-theme="theme-black" style="background: #111827;" title="Obsidian Black" aria-label="Obsidian Black"></button>
+                    </div>
+                    <label class="tilt-control" title="Adjust note tilt angle">
+                        <span>Tilt</span>
+                        <input type="range" id="tilt-input" min="-15" max="15" value="0" step="1">
+                    </label>
+                </div>
+                <button type="submit" id="add-btn">Add</button>
+            </form>
+        </header>
+
+        <!-- Main Window Area where Sticky Notes live and get dragged -->
+        <main id="notes-board">
+            <!-- Scenic Window Frame & Realistic Sunset Backdrop -->
+            <div class="window-scenery" aria-hidden="true">
+                <div class="night-stars"></div>
+
+                <!-- Realistic Layered Organic Clouds (SVG) -->
+                <svg class="sunset-clouds" viewBox="0 0 1440 500" preserveAspectRatio="none">
+                    <defs>
+                        <filter id="cloudBlur" x="-10%" y="-10%" width="120%" height="120%">
+                            <feGaussianBlur stdDeviation="8" />
+                        </filter>
+                        <linearGradient id="cloudLit" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#ffd8b1" stop-opacity="0.55" />
+                            <stop offset="65%" stop-color="#f4a261" stop-opacity="0.32" />
+                            <stop offset="100%" stop-color="#3d4e5e" stop-opacity="0.18" />
+                        </linearGradient>
+                    </defs>
+                    <g filter="url(#cloudBlur)" fill="url(#cloudLit)">
+                        <ellipse cx="310" cy="155" rx="220" ry="26" />
+                        <ellipse cx="420" cy="145" rx="140" ry="22" />
+                        <ellipse cx="1060" cy="195" rx="260" ry="30" />
+                        <ellipse cx="940" cy="185" rx="150" ry="24" />
+                        <ellipse cx="710" cy="255" rx="340" ry="24" />
+                        <ellipse cx="210" cy="285" rx="190" ry="18" />
+                        <ellipse cx="1220" cy="275" rx="210" ry="20" />
+                    </g>
+                </svg>
+
+                <div class="sunset-sun"></div>
+
+                <!-- Realistic Multi-Layered Mountain Ridge with Atmospheric Haze (SVG) -->
+                <svg class="sunset-mountains-far" viewBox="0 0 1440 320" preserveAspectRatio="none">
+                    <defs>
+                        <linearGradient id="farPeakGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#5d7287" stop-opacity="0.72" />
+                            <stop offset="100%" stop-color="#364656" stop-opacity="0.92" />
+                        </linearGradient>
+                        <linearGradient id="midPeakGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#3d4f61" stop-opacity="0.92" />
+                            <stop offset="100%" stop-color="#222e3a" stop-opacity="0.98" />
+                        </linearGradient>
+                    </defs>
+                    <!-- Distant misty range -->
+                    <path fill="url(#farPeakGrad)" d="M0,190 L95,145 L185,172 L310,98 L435,160 L560,115 L695,168 L840,86 L985,152 L1130,104 L1285,158 L1440,118 L1440,320 L0,320 Z" />
+                    <!-- Closer shadowed ridge -->
+                    <path fill="url(#midPeakGrad)" d="M0,225 L140,175 L265,205 L410,148 L545,196 L720,142 L890,194 L1055,150 L1210,198 L1345,164 L1440,185 L1440,320 L0,320 Z" />
+                </svg>
+
+                <!-- Realistic Treeline & Pine/Hill Silhouette (SVG) -->
+                <svg class="sunset-horizon" viewBox="0 0 1440 240" preserveAspectRatio="none">
+                    <defs>
+                        <linearGradient id="treeGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#1b242e" />
+                            <stop offset="100%" stop-color="#0b1016" />
+                        </linearGradient>
+                    </defs>
+                    <path fill="url(#treeGrad)" d="M0,125 L18,108 L32,122 L48,92 L64,118 L82,98 L98,124 L118,86 L136,120 L155,102 L175,126 L196,90 L216,122 L238,105 L260,128 L285,84 L308,118 L330,96 L352,124 L376,88 L398,120 L422,104 L446,128 L472,82 L496,118 L520,96 L544,124 L568,90 L592,122 L618,102 L642,126 L668,85 L692,118 L718,98 L742,125 L768,88 L792,120 L818,100 L842,126 L868,84 L894,118 L918,96 L944,124 L970,88 L995,120 L1020,104 L1046,126 L1072,82 L1098,118 L1122,95 L1148,124 L1174,88 L1198,120 L1224,102 L1250,126 L1276,86 L1302,118 L1328,96 L1354,122 L1380,90 L1408,116 L1440,98 L1440,240 L0,240 Z" />
+                </svg>
+
+                <div class="weather-layer"></div>
+                <div class="glass-droplets" id="glass-droplets"></div>
+                <div class="window-glass-reflection"></div>
+                <div class="window-ambient-glow"></div>
+                <div class="window-mullion-v"></div>
+                <div class="window-mullion-h"></div>
+                <div class="window-latch"></div>
+                <div class="window-frame"></div>
+                <div class="sill-decor">
+                    <div class="sill-plant-pot">
+                        <div class="sill-plant-leaves"></div>
+                    </div>
+                    <div class="sill-mug"></div>
+                </div>
+                <div class="window-sill"></div>
+            </div>
+
+            <div id="empty-hint" class="empty-hint">
+                <p>Your window is clear.<br>Type a reminder above and click <strong>Add</strong> to stick a note on the screen.</p>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        /**
+         * ==========================================================================
+         * WORLD REMINDER — GOOGLE FORM & PUBLISHED GOOGLE SHEET CSV CONFIGURATION
+         * Paste your Google Form POST URL, entry IDs, and Published CSV URL below.
+         * While left blank, World Reminder automatically uses localStorage backup.
+         * ==========================================================================
+         */
+        const GOOGLE_FORM_ACTION_URL = ''; // e.g. 'https://docs.google.com/forms/d/e/YOUR_FORM_ID/formResponse'
+        const GOOGLE_SHEET_CSV_URL = '';   // e.g. 'https://docs.google.com/spreadsheets/d/e/YOUR_SHEET_ID/pub?output=csv'
+
+        const FORM_FIELDS = {
+            noteContent: 'entry.1000001',          // Data 1: Note Content
+            noteCategory: 'entry.1000002',         // Data 2: Note Category
+            notePositionRotation: 'entry.1000003', // Data 3: Note Position/Rotation (e.g. "120,85,4")
+            noteColor: 'entry.1000004'             // Data 4: Note Color (e.g. "theme-yellow")
+        };
+
+        /**
+         * World Reminder - Interactive Sticky Notes Application with Google Form + Sheet CSV Sync
+         * Pure vanilla JS with no external libraries.
+         */
+        document.addEventListener('DOMContentLoaded', () => {
+            const STORAGE_KEY_NOTES = 'world_reminder_notes_v1';
+            const STORAGE_KEY_PREFS = 'world_reminder_prefs_v1';
+
+            const windowCanvas = document.getElementById('window-canvas');
+            const notesBoard = document.getElementById('notes-board');
+            const emptyHint = document.getElementById('empty-hint');
+            const syncStatus = document.getElementById('sync-status');
+            const noteForm = document.getElementById('note-form');
+            const noteInput = document.getElementById('note-input');
+            const noteCategoryInput = document.getElementById('note-category');
+            const tiltInput = document.getElementById('tilt-input');
+            const swatchButtons = document.querySelectorAll('.swatch-btn');
+            const timeButtons = document.querySelectorAll('#time-controls .env-btn');
+            const weatherButtons = document.querySelectorAll('#weather-controls .env-btn');
+            const glassDroplets = document.getElementById('glass-droplets');
+
+            function updateSyncBadge(message) {
+                if (syncStatus) {
+                    syncStatus.textContent = message;
+                }
+            }
+
+            let currentTimeClass = 'time-sunset';
+            let currentWeatherClass = 'weather-clear';
+
+            /**
+             * Generates static water beads and animated sliding rain droplets on the glass
+             */
+            function initWindowDroplets() {
+                if (!glassDroplets) return;
+                glassDroplets.innerHTML = '';
+
+                for (let i = 0; i < 42; i++) {
+                    const bead = document.createElement('div');
+                    bead.className = 'rain-drop-bead';
+                    const size = 2.5 + (i % 4) * 1.4;
+                    bead.style.width = `${size}px`;
+                    bead.style.height = `${size * 1.2}px`;
+                    bead.style.left = `${(i * 23 + (i % 7) * 5) % 98}%`;
+                    bead.style.top = `${(i * 19 + (i % 5) * 7) % 94}%`;
+                    bead.style.opacity = (0.45 + (i % 5) * 0.1).toFixed(2);
+                    glassDroplets.appendChild(bead);
+                }
+
+                for (let i = 0; i < 22; i++) {
+                    const slider = document.createElement('div');
+                    slider.className = 'rain-drop-slider';
+                    const width = 4.5 + (i % 3) * 1.8;
+                    slider.style.width = `${width}px`;
+                    slider.style.height = `${width * 1.45}px`;
+                    slider.style.left = `${(i * 31 + 7) % 96}%`;
+                    slider.style.setProperty('--slide-dur', `${5.5 + (i % 6) * 1.4}s`);
+                    slider.style.setProperty('--slide-delay', `${-(i * 0.9)}s`);
+                    slider.style.setProperty('--trail-len', `${65 + (i % 5) * 24}px`);
+                    slider.style.setProperty('--wobble-1', `${(i % 2 === 0 ? 1 : -1) * (2 + (i % 3))}px`);
+                    slider.style.setProperty('--wobble-2', `${(i % 2 === 0 ? -1 : 1) * (2 + (i % 2))}px`);
+                    glassDroplets.appendChild(slider);
+                }
+            }
+
+            /**
+             * Applies time-of-day and weather classes to the window canvas and updates active buttons
+             */
+            function applyEnvironmentClasses(timeClass, weatherClass) {
+                currentTimeClass = timeClass;
+                currentWeatherClass = weatherClass;
+                windowCanvas.className = `${timeClass} ${weatherClass}`;
+
+                timeButtons.forEach((b) => {
+                    b.classList.toggle('active', b.dataset.time === timeClass);
+                });
+                weatherButtons.forEach((b) => {
+                    b.classList.toggle('active', b.dataset.weather === weatherClass);
+                });
+            }
+
+            /**
+             * Saves window time-of-day and weather preferences to localStorage
+             */
+            function savePreferences() {
+                try {
+                    localStorage.setItem(STORAGE_KEY_PREFS, JSON.stringify({
+                        timeClass: currentTimeClass,
+                        weatherClass: currentWeatherClass
+                    }));
+                } catch (err) {
+                    console.error('Could not save window preferences:', err);
+                }
+            }
+
+            initWindowDroplets();
+
+            /**
+             * Saves all current sticky notes to local backup storage
+             */
+            function saveAllNotesLocal() {
+                try {
+                    const noteElements = notesBoard.querySelectorAll('.sticky-note');
+                    const serialized = Array.from(noteElements).map((el) => ({
+                        id: el.dataset.id,
+                        text: el.dataset.text || '',
+                        category: el.dataset.category || 'Reminder',
+                        themeClass: el.dataset.themeClass || 'theme-white',
+                        tiltDeg: Number(el.dataset.tiltDeg) || 0,
+                        left: parseFloat(el.style.left) || 0,
+                        top: parseFloat(el.style.top) || 0,
+                        zIndex: parseInt(el.style.zIndex, 10) || 10
+                    }));
+                    localStorage.setItem(STORAGE_KEY_NOTES, JSON.stringify(serialized));
+                } catch (err) {
+                    console.error('Could not save sticky notes locally:', err);
+                }
+            }
+
+            /**
+             * Submits a sticky note entry to Google Forms via POST (no-cors)
+             * @param {Object} noteData - { text, category, themeClass, tiltDeg, left, top }
+             */
+            async function submitNoteToGoogleForm(noteData) {
+                if (!GOOGLE_FORM_ACTION_URL || !GOOGLE_FORM_ACTION_URL.trim()) {
+                    saveAllNotesLocal();
+                    return;
+                }
+
+                try {
+                    const leftPx = Math.round(noteData.left ?? 40);
+                    const topPx = Math.round(noteData.top ?? 40);
+                    const tiltDeg = Math.round(noteData.tiltDeg ?? 0);
+                    const positionRotationStr = `${leftPx},${topPx},${tiltDeg}`;
+
+                    const formBody = new URLSearchParams();
+                    formBody.append(FORM_FIELDS.noteContent, String(noteData.text || ''));
+                    formBody.append(FORM_FIELDS.noteCategory, String(noteData.category || 'Reminder'));
+                    formBody.append(FORM_FIELDS.notePositionRotation, positionRotationStr);
+                    formBody.append(FORM_FIELDS.noteColor, String(noteData.themeClass || 'theme-white'));
+
+                    await fetch(GOOGLE_FORM_ACTION_URL.trim(), {
+                        method: 'POST',
+                        mode: 'no-cors',
+                        headers: {
+                            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'
+                        },
+                        body: formBody.toString()
+                    });
+                    updateSyncBadge('Google Sheet Sync: Note Saved');
+                } catch (err) {
+                    console.error('Could not submit note to Google Form:', err);
+                    updateSyncBadge('Sync Error: Saved Locally');
+                }
+            }
+
+            /**
+             * Parses CSV text safely (handles quoted strings with commas and newlines)
+             * @param {string} csvText
+             * @returns {string[][]}
+             */
+            function parseCSV(csvText) {
+                const rows = [];
+                let currentRow = [];
+                let currentCell = '';
+                let inQuotes = false;
+
+                for (let i = 0; i < csvText.length; i++) {
+                    const char = csvText[i];
+                    const nextChar = csvText[i + 1];
+
+                    if (char === '"') {
+                        if (inQuotes && nextChar === '"') {
+                            currentCell += '"';
+                            i++;
+                        } else {
+                            inQuotes = !inQuotes;
+                        }
+                    } else if (char === ',' && !inQuotes) {
+                        currentRow.push(currentCell);
+                        currentCell = '';
+                    } else if ((char === '\r' || char === '\n') && !inQuotes) {
+                        if (char === '\r' && nextChar === '\n') {
+                            i++;
+                        }
+                        currentRow.push(currentCell);
+                        if (currentRow.some((cell) => cell.trim() !== '')) {
+                            rows.push(currentRow);
+                        }
+                        currentRow = [];
+                        currentCell = '';
+                    } else {
+                        currentCell += char;
+                    }
+                }
+
+                if (currentCell.length > 0 || currentRow.length > 0) {
+                    currentRow.push(currentCell);
+                    if (currentRow.some((cell) => cell.trim() !== '')) {
+                        rows.push(currentRow);
+                    }
+                }
+
+                return rows;
+            }
+
+            /**
+             * Fetches existing sticky notes from the Published Google Sheet CSV (GET)
+             * Skips row 0 (headers) and column 0 (Google's automatic Timestamp)
+             */
+            async function loadNotesFromGoogleSheet() {
+                if (!GOOGLE_SHEET_CSV_URL || !GOOGLE_SHEET_CSV_URL.trim()) {
+                    updateSyncBadge('Storage: Local Backup (Google URLs Blank)');
+                    return false;
+                }
+
+                try {
+                    updateSyncBadge('Google Sheet Sync: Loading...');
+                    const cacheBuster = GOOGLE_SHEET_CSV_URL.includes('?') ? '&' : '?';
+                    const response = await fetch(`${GOOGLE_SHEET_CSV_URL.trim()}${cacheBuster}_t=${Date.now()}`);
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+                    const csvText = await response.text();
+                    const rows = parseCSV(csvText);
+
+                    // Skip row 0 (header row) and column 0 (Google's automatic Timestamp)
+                    for (let r = 1; r < rows.length; r++) {
+                        const cols = rows[r];
+                        const text = (cols[1] || '').trim();
+                        if (!text) continue;
+
+                        const category = (cols[2] || 'Reminder').trim() || 'Reminder';
+                        const posRotParts = (cols[3] || '').split(',').map((val) => Number(val.trim()));
+                        const left = Number.isFinite(posRotParts[0]) ? posRotParts[0] : undefined;
+                        const top = Number.isFinite(posRotParts[1]) ? posRotParts[1] : undefined;
+                        const tiltDeg = Number.isFinite(posRotParts[2]) ? posRotParts[2] : 0;
+                        const themeClass = (cols[4] || 'theme-white').trim() || 'theme-white';
+
+                        highestZIndex++;
+                        renderStickyNote({
+                            id: `sheet_note_${r}`,
+                            text,
+                            category,
+                            themeClass,
+                            tiltDeg,
+                            left,
+                            top,
+                            zIndex: highestZIndex
+                        });
+                    }
+
+                    saveAllNotesLocal();
+                    updateSyncBadge('Google Sheet Sync: Connected');
+                    return true;
+                } catch (err) {
+                    console.error('Could not load notes from Google Sheet CSV:', err);
+                    updateSyncBadge('Sheet Offline: Using Local Backup');
+                    return false;
+                }
+            }
+
+            timeButtons.forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    applyEnvironmentClasses(btn.dataset.time, currentWeatherClass);
+                    savePreferences();
+                });
+            });
+
+            weatherButtons.forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    applyEnvironmentClasses(currentTimeClass, btn.dataset.weather);
+                    savePreferences();
+                });
+            });
+
+            // Track currently selected color theme
+            let selectedTheme = 'theme-white';
+
+            swatchButtons.forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    swatchButtons.forEach((b) => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    selectedTheme = btn.dataset.theme;
+                });
+            });
+
+            // Track highest z-index so the currently clicked/dragged note comes to the front
+            let highestZIndex = 10;
+            // Offset counter so newly created notes cascade nicely instead of stacking directly on top of each other
+            let spawnCount = 0;
+
+            /**
+             * Updates visibility of the empty state message
+             */
+            function updateEmptyState() {
+                const existingNotes = notesBoard.querySelectorAll('.sticky-note');
+                emptyHint.style.display = existingNotes.length === 0 ? 'block' : 'none';
+            }
+
+            /**
+             * Creates or updates a sticky note element on the board
+             * @param {Object} noteData - { id, text, category, themeClass, tiltDeg, left, top, zIndex }
+             */
+            function renderStickyNote(noteData) {
+                let note = notesBoard.querySelector(`.sticky-note[data-id="${noteData.id}"]`);
+                const isNew = !note;
+
+                if (isNew) {
+                    note = document.createElement('div');
+                    note.dataset.id = noteData.id;
+                }
+
+                note.className = `sticky-note ${noteData.themeClass || 'theme-white'}`;
+
+                const z = noteData.zIndex || (++highestZIndex);
+                if (z > highestZIndex) highestZIndex = z;
+                note.style.zIndex = z;
+
+                let currentTilt = Number(noteData.tiltDeg) || 0;
+                note.style.setProperty('--note-tilt', `${currentTilt}deg`);
+
+                // Calculate position (use saved coordinates if available, otherwise cascade)
+                const boardRect = notesBoard.getBoundingClientRect();
+                const noteWidth = window.innerWidth <= 640 ? 200 : 245;
+                const noteHeight = window.innerWidth <= 640 ? 170 : 205;
+                const maxLeft = Math.max(20, boardRect.width - noteWidth - 24);
+                const maxTop = Math.max(20, boardRect.height - noteHeight - 24);
+
+                let startLeft = noteData.left;
+                let startTop = noteData.top;
+
+                if (typeof startLeft !== 'number' || typeof startTop !== 'number') {
+                    const offsetStep = (spawnCount % 6) * 28;
+                    startLeft = Math.min(40 + offsetStep, maxLeft);
+                    startTop = Math.min(40 + offsetStep, maxTop);
+                    spawnCount++;
+                } else {
+                    startLeft = Math.max(0, Math.min(startLeft, maxLeft));
+                    startTop = Math.max(0, Math.min(startTop, maxTop));
+                }
+
+                note.style.left = `${startLeft}px`;
+                note.style.top = `${startTop}px`;
+
+                // Store latest metadata directly on dataset for easy updates
+                const categoryLabel = noteData.category || 'Reminder';
+                note.dataset.text = noteData.text;
+                note.dataset.category = categoryLabel;
+                note.dataset.themeClass = noteData.themeClass || 'theme-white';
+                note.dataset.tiltDeg = String(currentTilt);
+
+                if (!isNew) {
+                    const gripEl = note.querySelector('.note-grip');
+                    if (gripEl) gripEl.textContent = `:: ${categoryLabel.toUpperCase()} ::`;
+                    const bodyEl = note.querySelector('.note-body');
+                    if (bodyEl) bodyEl.textContent = noteData.text;
+                    return note;
+                }
+
+                // Build inner structure safely using DOM methods
+                const header = document.createElement('div');
+                header.className = 'note-header';
+
+                const grip = document.createElement('span');
+                grip.className = 'note-grip';
+                grip.textContent = `:: ${categoryLabel.toUpperCase()} ::`;
+
+                const actions = document.createElement('div');
+                actions.className = 'note-actions';
+
+                // Quick tilt adjustment buttons directly on each sticky note
+                const tiltLeftBtn = document.createElement('button');
+                tiltLeftBtn.className = 'note-action-btn';
+                tiltLeftBtn.type = 'button';
+                tiltLeftBtn.title = 'Tilt counter-clockwise';
+                tiltLeftBtn.setAttribute('aria-label', 'Tilt counter-clockwise');
+                tiltLeftBtn.innerHTML = '&#8634;';
+                tiltLeftBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    currentTilt = Math.max(-25, (Number(note.dataset.tiltDeg) || 0) - 3);
+                    note.dataset.tiltDeg = String(currentTilt);
+                    note.style.setProperty('--note-tilt', `${currentTilt}deg`);
+                    saveAllNotesLocal();
+                });
+
+                const tiltRightBtn = document.createElement('button');
+                tiltRightBtn.className = 'note-action-btn';
+                tiltRightBtn.type = 'button';
+                tiltRightBtn.title = 'Tilt clockwise';
+                tiltRightBtn.setAttribute('aria-label', 'Tilt clockwise');
+                tiltRightBtn.innerHTML = '&#8635;';
+                tiltRightBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    currentTilt = Math.min(25, (Number(note.dataset.tiltDeg) || 0) + 3);
+                    note.dataset.tiltDeg = String(currentTilt);
+                    note.style.setProperty('--note-tilt', `${currentTilt}deg`);
+                    saveAllNotesLocal();
+                });
+
+                const deleteBtn = document.createElement('button');
+                deleteBtn.className = 'note-action-btn';
+                deleteBtn.type = 'button';
+                deleteBtn.title = 'Remove note';
+                deleteBtn.setAttribute('aria-label', 'Remove note');
+                deleteBtn.innerHTML = '&times;';
+
+                // Remove note when clicking the 'X' button
+                deleteBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    note.remove();
+                    updateEmptyState();
+                    saveAllNotesLocal();
+                });
+
+                actions.appendChild(tiltLeftBtn);
+                actions.appendChild(tiltRightBtn);
+                actions.appendChild(deleteBtn);
+
+                header.appendChild(grip);
+                header.appendChild(actions);
+
+                const body = document.createElement('div');
+                body.className = 'note-body';
+                body.textContent = noteData.text;
+
+                note.appendChild(header);
+                note.appendChild(body);
+
+                // Attach drag handlers (supports both Mouse and Touch)
+                enableDragging(note);
+
+                notesBoard.appendChild(note);
+                updateEmptyState();
+                return note;
+            }
+
+            /**
+             * Enables smooth pointer dragging (mouse & touch) constrained inside the window
+             * @param {HTMLElement} noteElement - The sticky note DOM element
+             */
+            function enableDragging(noteElement) {
+                let isDragging = false;
+                let offsetX = 0;
+                let offsetY = 0;
+
+                function onPointerDown(e) {
+                    if (e.target.closest('.note-action-btn')) return;
+
+                    isDragging = true;
+                    noteElement.classList.add('dragging');
+                    highestZIndex++;
+                    noteElement.style.zIndex = highestZIndex;
+
+                    const clientX = e.type === 'touchstart' ? e.touches[0].clientX : e.clientX;
+                    const clientY = e.type === 'touchstart' ? e.touches[0].clientY : e.clientY;
+                    const rect = noteElement.getBoundingClientRect();
+
+                    offsetX = clientX - rect.left;
+                    offsetY = clientY - rect.top;
+
+                    document.addEventListener('mousemove', onPointerMove);
+                    document.addEventListener('mouseup', onPointerUp);
+                    document.addEventListener('touchmove', onPointerMove, { passive: false });
+                    document.addEventListener('touchend', onPointerUp);
+                }
+
+                function onPointerMove(e) {
+                    if (!isDragging) return;
+                    if (e.type === 'touchmove') e.preventDefault();
+
+                    const clientX = e.type === 'touchmove' ? e.touches[0].clientX : e.clientX;
+                    const clientY = e.type === 'touchmove' ? e.touches[0].clientY : e.clientY;
+
+                    const boardRect = notesBoard.getBoundingClientRect();
+                    const noteRect = noteElement.getBoundingClientRect();
+
+                    let nextLeft = clientX - boardRect.left - offsetX;
+                    let nextTop = clientY - boardRect.top - offsetY;
+
+                    const maxLeft = Math.max(0, boardRect.width - noteRect.width);
+                    const maxTop = Math.max(0, boardRect.height - noteRect.height);
+
+                    nextLeft = Math.max(0, Math.min(nextLeft, maxLeft));
+                    nextTop = Math.max(0, Math.min(nextTop, maxTop));
+
+                    noteElement.style.left = `${nextLeft}px`;
+                    noteElement.style.top = `${nextTop}px`;
+                }
+
+                function onPointerUp() {
+                    if (!isDragging) return;
+                    isDragging = false;
+                    noteElement.classList.remove('dragging');
+
+                    document.removeEventListener('mousemove', onPointerMove);
+                    document.removeEventListener('mouseup', onPointerUp);
+                    document.removeEventListener('touchmove', onPointerMove);
+                    document.removeEventListener('touchend', onPointerUp);
+
+                    saveAllNotesLocal();
+                }
+
+                noteElement.addEventListener('mousedown', onPointerDown);
+                noteElement.addEventListener('touchstart', onPointerDown, { passive: true });
+            }
+
+            /**
+             * Restores saved sticky notes (from Google Sheet CSV if configured, or local backup)
+             */
+            async function restoreSavedData() {
+                try {
+                    const rawPrefs = localStorage.getItem(STORAGE_KEY_PREFS);
+                    if (rawPrefs) {
+                        const prefs = JSON.parse(rawPrefs);
+                        applyEnvironmentClasses(
+                            prefs.timeClass || 'time-sunset',
+                            prefs.weatherClass || 'weather-clear'
+                        );
+                    }
+                } catch (err) {
+                    console.error('Could not restore window preferences:', err);
+                }
+
+                const loadedFromSheet = await loadNotesFromGoogleSheet();
+
+                if (!loadedFromSheet) {
+                    try {
+                        const rawNotes = localStorage.getItem(STORAGE_KEY_NOTES);
+                        if (rawNotes) {
+                            const savedNotes = JSON.parse(rawNotes);
+                            if (Array.isArray(savedNotes)) {
+                                savedNotes.forEach((noteData) => {
+                                    renderStickyNote(noteData);
+                                });
+                            }
+                        }
+                    } catch (err) {
+                        console.error('Could not restore local sticky notes:', err);
+                    }
+                }
+
+                updateEmptyState();
+            }
+
+            /**
+             * Handle form submission when user types a note and clicks Add (or presses Enter)
+             */
+            noteForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const trimmedText = noteInput.value.trim();
+
+                if (trimmedText !== '') {
+                    const newId = `note_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+                    const chosenCategory = noteCategoryInput ? noteCategoryInput.value : 'Reminder';
+                    highestZIndex++;
+
+                    const createdNote = renderStickyNote({
+                        id: newId,
+                        text: trimmedText,
+                        category: chosenCategory,
+                        themeClass: selectedTheme,
+                        tiltDeg: Number(tiltInput.value) || 0,
+                        zIndex: highestZIndex
+                    });
+
+                    saveAllNotesLocal();
+                    submitNoteToGoogleForm({
+                        text: trimmedText,
+                        category: chosenCategory,
+                        themeClass: selectedTheme,
+                        tiltDeg: Number(tiltInput.value) || 0,
+                        left: parseFloat(createdNote.style.left) || 40,
+                        top: parseFloat(createdNote.style.top) || 40
+                    });
+
+                    noteInput.value = '';
+                    noteInput.focus();
+                }
+            });
+
+            // Keep notes inside the viewport if the browser window is resized
+            window.addEventListener('resize', () => {
+                const boardRect = notesBoard.getBoundingClientRect();
+                const notes = notesBoard.querySelectorAll('.sticky-note');
+
+                notes.forEach((note) => {
+                    const currentLeft = parseFloat(note.style.left) || 0;
+                    const currentTop = parseFloat(note.style.top) || 0;
+                    const maxX = Math.max(0, boardRect.width - note.offsetWidth);
+                    const maxY = Math.max(0, boardRect.height - note.offsetHeight);
+
+                    if (currentLeft > maxX) note.style.left = `${maxX}px`;
+                    if (currentTop > maxY) note.style.top = `${maxY}px`;
+                });
+            });
+
+            // Restore saved notes and window atmosphere when returning
+            restoreSavedData();
+        });
+    </script>
+</body>
+</html>
